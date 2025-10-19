@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyberbullying Detection</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+</head>
+<body>
+
+    <div class="container">
+        <h1>🔍 Detect Cyberbullying Message</h1>
+        
+        <form method="post">
+            <input type="text" name="text_input" placeholder="พิมพ์ข้อความภาษาอังกฤษ..." required>
+            <button type="submit">วิเคราะห์</button>
+        </form>
+
+        {% if warning %}
+            <p class="warning">{{ warning }}</p>
+        {% endif %}
+
+        {% if result %}
+        
+        {% set result_class = 'unknown' %}
+        {% if result.label == 'not_cyberbullying' %}
+            {% set result_class = 'safe' %}
+        {% elif result.label != 'unknown' %}
+            {% set result_class = 'danger' %}
+        {% endif %}
+
+        <div class="result {{ result_class }}" id="resultBox">
+            
+            <blockquote>"{{ result.text }}"</blockquote>
+            
+            <div class="analysis-details">
+                <p>➡️ <strong>Type:</strong> {{ result.label }}</p>
+                <p>🎯 <strong>Accuracy:</strong> {{ result.confidence }}</p>
+            </div>
+
+            <div class="button-group">
+                <button type="button" id="speakTextBtn" data-text="{{ result.text|e }}">🔊 ฟังข้อความ (EN)</button>
+                <button type="button" id="speakAnalysisBtn">🔊 ฟังผลวิเคราะห์ (TH)</button>
+            </div>
+
+            <div id="feedback-section" data-text="{{ result.text|e }}" data-prediction="{{ result.label }}">
+                <div class="feedback-container">
+                    <p>ผลลัพธ์นี้ถูกต้องหรือไม่?</p>
+                    <button type="button" class="feedback-btn" id="feedback-correct">👍</button>
+                    <button type="button" class="feedback-btn" id="feedback-wrong">👎</button>
+                </div>
+            </div>
+            <div id="feedback-thanks" style="display: none; text-align: center;">
+                <p>ขอบคุณสำหรับ Feedback! 🙏</p>
+            </div>
+            </div> <script>
+            // --- Logic ปุ่มฟังเสียง (เหมือนเดิม) ---
+            document.getElementById("speakTextBtn").addEventListener("click", function() {
+                const textToSpeak = this.dataset.text; 
+                const utterance = new SpeechSynthesisUtterance(textToSpeak);
+                utterance.lang = "en-US";
+                speechSynthesis.cancel(); 
+                speechSynthesis.speak(utterance);
+            });
+            document.getElementById("speakAnalysisBtn").addEventListener("click", function() {
+                const analysisToSpeak = `ผลการวิเคราะห์คือ: {{ result.label }}, ความมั่นใจ {{ result.confidence }}`;
+                const utterance = new SpeechSynthesisUtterance(analysisToSpeak);
+                utterance.lang = "th-TH"; 
+                speechSynthesis.cancel(); 
+                speechSynthesis.speak(utterance);
+            });
+
+            // ▼▼▼ 4. อัปเดต JavaScript ของ Feedback ให้ส่งข้อมูล (Fetch) ▼▼▼
+            
+            const feedbackSection = document.getElementById("feedback-section");
+            const feedbackThanks = document.getElementById("feedback-thanks");
+            const correctBtn = document.getElementById("feedback-correct");
+            const wrongBtn = document.getElementById("feedback-wrong");
+
+            // สร้างฟังก์ชัน `async` เพื่อใช้ await
+            async function handleFeedbackClick(feedbackValue) {
+                // 1. ปิดปุ่มทันที กันกดย้ำๆ
+                correctBtn.disabled = true;
+                wrongBtn.disabled = true;
+
+                // 2. ดึงข้อมูลจาก data attributes
+                const text = feedbackSection.dataset.text;
+                const prediction = feedbackSection.dataset.prediction;
+
+                // 3. ส่งข้อมูลไปที่ Server
+                try {
+                    await fetch('/log_feedback', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            text: text,
+                            prediction: prediction,
+                            feedback: feedbackValue // 'correct' หรือ 'wrong'
+                        })
+                    });
+                } catch (error) {
+                    console.error('Error sending feedback:', error);
+                } finally {
+                    // 4. ไม่ว่าจะสำเร็จหรือล้มเหลว ก็ซ่อนปุ่มและโชว์คำขอบคุณ
+                    feedbackSection.style.display = "none";
+                    feedbackThanks.style.display = "block";
+                }
+            }
+
+            // 5. ผูก Event ให้ปุ่มทั้งสอง
+            correctBtn.addEventListener("click", () => handleFeedbackClick('correct'));
+            wrongBtn.addEventListener("click", () => handleFeedbackClick('wrong'));
+
+        </script>
+        {% endif %}
+
+        {% if history %}
+        <div class="history-actions">
+            <button type="button" id="showHistoryBtn" class="btn-secondary">📜 แสดงประวัติ</button>
+            <a href="{{ url_for('export_history') }}"><button type="button" class="btn-export">📤 ดาวน์โหลดประวัติ</button></a>
+            <a href="{{ url_for('clear_history') }}"><button type="button" class="btn-secondary">🧹 ล้างประวัติ</button></a>
+        </div>
+
+        <div id="historyModal" class="modal">
+            <div class="modal-content">
+                <span class="close-btn" id="closeHistoryBtn">&times;</span>
+                <h2>ประวัติการวิเคราะห์</h2>
+                <div class="history-table-container">
+                    <table class="history-table">
+                        <thead>
+                            <tr>
+                                <th>ข้อความ</th>
+                                <th>ผลลัพธ์</th>
+                                <th>ความมั่นใจ</th>
+                                <th>เวลา</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in history %}
+                            <tr>
+                                <td>{{ item.text }}</td>
+                                <td>{{ item.label }}</td>
+                                <td>{{ item.confidence }}</td>
+                                <td>{{ item.time.split('T')[0] }} {{ item.time.split('T')[1].split('.')[0] }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <script>
+            const modal = document.getElementById("historyModal");
+            const showBtn = document.getElementById("showHistoryBtn");
+            const closeBtn = document.getElementById("closeHistoryBtn");
+
+            if (showBtn) {
+                showBtn.onclick = function() {
+                    modal.style.display = "block";
+                }
+            }
+            if (closeBtn) {
+                closeBtn.onclick = function() {
+                    modal.style.display = "none";
+                }
+            }
+            window.onclick = function(event) {
+                if (event.target == modal) {
+                    modal.style.display = "none";
+                }
+            }
+        </script>
+        {% endif %}
+    
+    </div> </body>
+</html>
